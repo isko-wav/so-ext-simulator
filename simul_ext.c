@@ -114,3 +114,41 @@ int cmd_rename(EXT_ENTRADA_DIR *dir, const char *old_name, const char *new_name)
     return 0;
 }
 
+/*
+ * remove: frees inode + blocks in the bytemaps, zeroes the inode, sets its
+ * block pointers to FFFFH, empties the directory entry and updates the
+ * superblock counters. Block CONTENTS are not erased. Works for 1..7 blocks.
+ * Returns 0 on success, -1 on error.
+ */
+int cmd_remove(EXT_ENTRADA_DIR *dir, EXT_BLQ_INODOS *inodes,
+               EXT_BYTE_MAPS *maps, EXT_SIMPLE_SUPERBLOCK *sb,
+               const char *nombre)
+{
+    int idx = find_entry(dir, nombre);
+    if (idx < 0) {
+        printf("ERROR: Fichero %s no encontrado\n", nombre);
+        return -1;
+    }
+    unsigned short ino = dir[idx].dir_inodo;
+    EXT_SIMPLE_INODE *inode = &inodes->blq_inodos[ino];
+
+    for (int i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
+        unsigned short b = inode->i_nbloque[i];
+        if (b != NULL_BLOQUE) {
+            if (maps->bmap_bloques[b] == 1) {      /* avoid double counting */
+                maps->bmap_bloques[b] = 0;
+                sb->s_free_blocks_count++;
+            }
+            inode->i_nbloque[i] = NULL_BLOQUE;
+        }
+    }
+    inode->size_fichero = 0;
+    if (maps->bmap_inodos[ino] == 1) {
+        maps->bmap_inodos[ino] = 0;
+        sb->s_free_inodes_count++;
+    }
+    memset(dir[idx].dir_nfich, 0, LEN_NFICH);
+    dir[idx].dir_inodo = NULL_INODO;
+    return 0;
+}
+

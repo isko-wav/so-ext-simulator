@@ -152,3 +152,67 @@ int cmd_remove(EXT_ENTRADA_DIR *dir, EXT_BLQ_INODOS *inodes,
     return 0;
 }
 
+/* ==================================================================
+ *                    PERSON 1  -  END
+ * ================================================================== */
+
+#ifdef TEST_P1
+/* Temporary test harness - DELETE before the final merge */
+#include <assert.h>
+static void list(EXT_ENTRADA_DIR *d, EXT_BLQ_INODOS *in)
+{
+    for (int i = 1; i < MAX_FICHEROS; i++)
+        if (d[i].dir_inodo != NULL_INODO) {
+            EXT_SIMPLE_INODE *n = &in->blq_inodos[d[i].dir_inodo];
+            printf("  %-17s size=%u inode=%u blocks:", d[i].dir_nfich,
+                   n->size_fichero, d[i].dir_inodo);
+            for (int k = 0; k < MAX_NUMS_BLOQUE_INODO; k++)
+                if (n->i_nbloque[k] != NULL_BLOQUE) printf(" %u", n->i_nbloque[k]);
+            printf("\n");
+        }
+}
+
+int main(void)
+{
+    EXT_SIMPLE_SUPERBLOCK sb; EXT_BYTE_MAPS maps; EXT_BLQ_INODOS in;
+    EXT_ENTRADA_DIR dir[MAX_FICHEROS]; EXT_DATOS mem[MAX_BLOQUES_DATOS];
+
+    FILE *f = init_partition(&sb, &maps, &in, dir, mem);
+    if (!f) return 1;
+    printf("== info ==\n");      cmd_info(&sb);
+    printf("== bytemaps ==\n");  cmd_bytemaps(&maps);
+    printf("== files ==\n");     list(dir, &in);
+
+    printf("== rename tests ==\n");
+    assert(cmd_rename(dir, "NOEXISTE.txt", "X.txt") == -1);   /* missing source */
+    assert(cmd_rename(dir, "BelloGal.txt", "CHISTE.txt") == -1); /* duplicate */
+    assert(cmd_rename(dir, "BelloGal.txt", "belloGAL.txt") == 0); /* case */
+    assert(find_entry(dir, "belloGAL.txt") > 0);
+    assert(cmd_rename(dir, "belloGAL.txt", "BelloGal.txt") == 0);
+    list(dir, &in);
+
+    printf("== remove tests ==\n");
+    assert(cmd_remove(dir, &in, &maps, &sb, "NOEXISTE.txt") == -1);
+    unsigned fb = sb.s_free_blocks_count, fi = sb.s_free_inodes_count;
+    /* remove every file; first print what each one has */
+    for (int i = 1; i < MAX_FICHEROS; i++) {
+        if (dir[i].dir_inodo == NULL_INODO) continue;
+        char nm[LEN_NFICH]; strcpy(nm, dir[i].dir_nfich);
+        unsigned short ino = dir[i].dir_inodo;
+        int nb = 0; for (int k=0;k<MAX_NUMS_BLOQUE_INODO;k++) if (in.blq_inodos[ino].i_nbloque[k]!=NULL_BLOQUE) nb++;
+        printf("removing %s (%d block(s))\n", nm, nb);
+        assert(cmd_remove(dir, &in, &maps, &sb, nm) == 0);
+        assert(in.blq_inodos[ino].size_fichero == 0);
+        assert(maps.bmap_inodos[ino] == 0);
+        assert(find_entry(dir, nm) == -1);
+        assert(dir[i].dir_inodo == NULL_INODO && dir[i].dir_nfich[0] == 0);
+        for (int k=0;k<MAX_NUMS_BLOQUE_INODO;k++) assert(in.blq_inodos[ino].i_nbloque[k]==NULL_BLOQUE);
+        fb += nb; fi++;
+        assert(sb.s_free_blocks_count == fb && sb.s_free_inodes_count == fi);
+    }
+    cmd_info(&sb); cmd_bytemaps(&maps);
+    printf("ALL P1 TESTS PASSED\n");
+    fclose(f);
+    return 0;
+}
+#endif

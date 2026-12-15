@@ -89,3 +89,28 @@ void cmd_bytemaps(EXT_BYTE_MAPS *maps)
     printf("\n");
 }
 
+/*
+ * rename: only changes the directory entry (inode and block list untouched).
+ * Returns 0 on success, -1 on error (message printed).
+ */
+int cmd_rename(EXT_ENTRADA_DIR *dir, const char *old_name, const char *new_name)
+{
+    int idx = find_entry(dir, old_name);
+    if (idx < 0) {
+        printf("ERROR: Fichero %s no encontrado\n", old_name);
+        return -1;
+    }
+    if (find_entry(dir, new_name) >= 0) {
+        printf("ERROR: El fichero %s ya existe\n", new_name);
+        return -1;
+    }
+    if (strlen(new_name) >= LEN_NFICH) {
+        printf("ERROR: El nombre %s es demasiado largo (max %d caracteres)\n",
+               new_name, LEN_NFICH - 1);
+        return -1;
+    }
+    strncpy(dir[idx].dir_nfich, new_name, LEN_NFICH - 1);
+    dir[idx].dir_nfich[LEN_NFICH - 1] = '\0';
+    return 0;
+}
+

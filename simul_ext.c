@@ -1,0 +1,68 @@
+/*
+ * simul_ext.c  -  Simplified ext file system simulator
+ * ---------------------------------------------------------------
+ * PERSON 1 SECTION (branch-p1):
+ *   init_partition(), cmd_info(), cmd_bytemaps(), cmd_rename(), cmd_remove()
+ * PERSON 2 SECTION (branch-p2): save_partition(), cmd_dir(), cmd_imprimir(), cmd_copy()
+ *
+ * Partition layout (512-byte blocks, 100 blocks):
+ *   block 0 = superblock | block 1 = bytemaps | block 2 = inode list
+ *   block 3 = directory  | blocks 4..99 = data
+ */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include "headers.h"
+
+#define PARTITION_FILE "particion.bin"
+
+/* ------------------------------------------------------------------
+ * Helper (P1): index of the directory entry called `nombre`, or -1.
+ * Entry 0 is the special "." entry and is never searched.
+ * Names are case sensitive.
+ * ------------------------------------------------------------------ */
+static int find_entry(EXT_ENTRADA_DIR *dir, const char *nombre)
+{
+    for (int i = 1; i < MAX_FICHEROS; i++) {
+        if (dir[i].dir_inodo != NULL_INODO &&
+            strncmp(dir[i].dir_nfich, nombre, LEN_NFICH) == 0)
+            return i;
+    }
+    return -1;
+}
+
+/* ==================================================================
+ *                    PERSON 1  -  START
+ * ================================================================== */
+
+/*
+ * init_partition: opens particion.bin, reads all 100 blocks in one go and
+ * splits them into the in-memory structures.
+ * Returns the open FILE* (r+b) or NULL on error (a message is printed).
+ */
+FILE *init_partition(EXT_SIMPLE_SUPERBLOCK *sb, EXT_BYTE_MAPS *maps,
+                     EXT_BLQ_INODOS *inodes, EXT_ENTRADA_DIR *dir,
+                     EXT_DATOS *memdatos)
+{
+    EXT_DATOS datosfich[MAX_BLOQUES_PARTICION];
+    FILE *f = fopen(PARTITION_FILE, "r+b");
+    if (f == NULL) {
+        perror("ERROR: no se puede abrir " PARTITION_FILE);
+        return NULL;
+    }
+    if (fread(datosfich, SIZE_BLOQUE, MAX_BLOQUES_PARTICION, f)
+            != MAX_BLOQUES_PARTICION) {
+        fprintf(stderr, "ERROR: " PARTITION_FILE " es demasiado pequeno "
+                        "(se esperaban %d bloques)\n", MAX_BLOQUES_PARTICION);
+        fclose(f);
+        return NULL;
+    }
+    memcpy(sb,       &datosfich[0], SIZE_BLOQUE);
+    memcpy(maps,     &datosfich[1], SIZE_BLOQUE);
+    memcpy(inodes,   &datosfich[2], SIZE_BLOQUE);
+    memcpy(dir,      &datosfich[3], SIZE_BLOQUE);
+    memcpy(memdatos, &datosfich[PRIM_BLOQUE_DATOS],
+           MAX_BLOQUES_DATOS * SIZE_BLOQUE);
+    return f;
+}
+

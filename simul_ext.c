@@ -66,3 +66,26 @@ FILE *init_partition(EXT_SIMPLE_SUPERBLOCK *sb, EXT_BYTE_MAPS *maps,
     return f;
 }
 
+/* info: prints the superblock */
+void cmd_info(EXT_SIMPLE_SUPERBLOCK *sb)
+{
+    printf("Bloque %u Bytes\n",             sb->s_block_size);
+    printf("inodos particion = %u\n",       sb->s_inodes_count);
+    printf("inodos libres = %u\n",          sb->s_free_inodes_count);
+    printf("Bloques particion = %u\n",      sb->s_blocks_count);
+    printf("Bloques libres = %u\n",         sb->s_free_blocks_count);
+    printf("Primer bloque de datos = %u\n", sb->s_first_data_block);
+}
+
+/* bytemaps: whole inode bytemap + first 25 entries of the block bytemap */
+void cmd_bytemaps(EXT_BYTE_MAPS *maps)
+{
+    printf("Inodos :");
+    for (int i = 0; i < MAX_INODOS; i++)
+        printf("%d ", maps->bmap_inodos[i]);
+    printf("\nBloques [0-24] :");
+    for (int i = 0; i < 25; i++)
+        printf("%d ", maps->bmap_bloques[i]);
+    printf("\n");
+}
+

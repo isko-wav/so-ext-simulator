@@ -1,5 +1,6 @@
 //GAB
 
+
 #include <stdio.h>
 #include <string.h>
 #include "headers.h"
@@ -77,7 +78,10 @@ int cmd_imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
                SIZE_BLOQUE);
         nbytes = nbytes + SIZE_BLOQUE;
     }
-    texto[inodo->size_fichero] = '\0';
+    if (inodo->size_fichero < (unsigned int)nbytes)
+        texto[inodo->size_fichero] = '\0';
+    else
+        texto[nbytes] = '\0';
     puts(texto);
     return 0;
 }
@@ -89,7 +93,7 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
              FILE *fich)
 {
     EXT_SIMPLE_INODE *inodoorigen, *inododestino;
-    int entrada, i, j, ninodo, nbloque;
+    int entrada, i, j, ninodo, nbloque, nbloques, libres, entdir;
 
     entrada = find_file(directorio, inodos, nombreorigen);
     if (entrada < 0) {
@@ -118,6 +122,35 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     inodoorigen = &inodos->blq_inodos[directorio[entrada].dir_inodo];
     inododestino = &inodos->blq_inodos[ninodo];
 
+    /* Check everything BEFORE modifying anything, so a failure leaves
+       the partition untouched. */
+    nbloques = 0;
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
+        if (inodoorigen->i_nbloque[i] == NULL_BLOQUE)
+            break;
+        nbloques++;
+    }
+    libres = 0;
+    for (j = PRIM_BLOQUE_DATOS; j < MAX_BLOQUES_PARTICION; j++) {
+        if (ext_bytemaps->bmap_bloques[j] == 0)
+            libres++;
+    }
+    if (libres < nbloques) {
+        printf("ERROR: there are no free blocks\n");
+        return -1;
+    }
+    entdir = -1;
+    for (i = 0; i < MAX_FICHEROS; i++) {
+        if (directorio[i].dir_inodo == NULL_INODO) {
+            entdir = i;
+            break;
+        }
+    }
+    if (entdir < 0) {
+        printf("ERROR: the directory is full\n");
+        return -1;
+    }
+
     inododestino->size_fichero = inodoorigen->size_fichero;
     ext_bytemaps->bmap_inodos[ninodo] = 1;
     ext_superblock->s_free_inodes_count--;
@@ -135,11 +168,7 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
                 break;
             }
         }
-        if (nbloque < 0) {
-            printf("ERROR: there are no free blocks\n");
-            return -1;
-        }
-        inododestino->i_nbloque[i] = nbloque;
+        inododestino->i_nbloque[i] = nbloque; /* nbloque >= 0: checked above */
         memcpy(memdatos[nbloque - PRIM_BLOQUE_DATOS].dato,
                memdatos[inodoorigen->i_nbloque[i] - PRIM_BLOQUE_DATOS].dato,
                SIZE_BLOQUE);
@@ -147,13 +176,8 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
         ext_superblock->s_free_blocks_count--;
     }
 
-    for (i = 0; i < MAX_FICHEROS; i++) {
-        if (directorio[i].dir_inodo == NULL_INODO) {
-            strcpy(directorio[i].dir_nfich, nombredestino);
-            directorio[i].dir_inodo = ninodo;
-            break;
-        }
-    }
+    strcpy(directorio[entdir].dir_nfich, nombredestino);
+    directorio[entdir].dir_inodo = ninodo;
 
     save_partition(ext_superblock, ext_bytemaps, inodos, directorio,
                    memdatos, fich);
@@ -297,6 +321,47 @@ int main(void)
                    &ext_superblock, memdatos, "NOEXISTE.txt", "X.txt",
                    fent) == -1);
 
+    printf("\n========== TEST 5b: copy failures leave everything untouched ==========\n");
+    {
+        EXT_BYTE_MAPS bm_lleno, bm_antes;
+        EXT_ENTRADA_DIR dir_lleno[MAX_FICHEROS];
+        unsigned int libres_i = ext_superblock.s_free_inodes_count;
+        unsigned int libres_b = ext_superblock.s_free_blocks_count;
+
+        memcpy(&bm_antes, &ext_bytemaps, sizeof(EXT_BYTE_MAPS));
+
+        memcpy(&bm_lleno, &ext_bytemaps, sizeof(EXT_BYTE_MAPS));
+        for (i = PRIM_BLOQUE_DATOS; i < MAX_BLOQUES_PARTICION; i++)
+            bm_lleno.bmap_bloques[i] = 1;
+        check("no free blocks: cmd_copy returns -1",
+              cmd_copy(directorio, &ext_blq_inodos, &bm_lleno,
+                       &ext_superblock, memdatos, "BelloGal.txt",
+                       "LLENO.txt", fent) == -1);
+        check("no free blocks: inode bytemap and counters unchanged",
+              memcmp(bm_lleno.bmap_inodos, bm_antes.bmap_inodos,
+                     MAX_INODOS) == 0 &&
+              ext_superblock.s_free_inodes_count == libres_i &&
+              ext_superblock.s_free_blocks_count == libres_b);
+        check("no free blocks: no directory entry LLENO.txt",
+              find_file(directorio, &ext_blq_inodos, "LLENO.txt") < 0);
+
+        memcpy(dir_lleno, directorio, sizeof(dir_lleno));
+        for (i = 0; i < MAX_FICHEROS; i++) {
+            if (dir_lleno[i].dir_inodo == NULL_INODO) {
+                strcpy(dir_lleno[i].dir_nfich, "x");
+                dir_lleno[i].dir_inodo = 0;
+            }
+        }
+        check("directory full: cmd_copy returns -1",
+              cmd_copy(dir_lleno, &ext_blq_inodos, &ext_bytemaps,
+                       &ext_superblock, memdatos, "HOLA.txt",
+                       "LLENO.txt", fent) == -1);
+        check("directory full: bytemaps and counters unchanged",
+              memcmp(&ext_bytemaps, &bm_antes, sizeof(EXT_BYTE_MAPS)) == 0 &&
+              ext_superblock.s_free_inodes_count == libres_i &&
+              ext_superblock.s_free_blocks_count == libres_b);
+    }
+
     printf("\n========== TEST 6: particion.bin was saved correctly ==========\n");
     fclose(fent);
     fent = fopen("particion.bin", "rb");
@@ -438,3 +503,4 @@ int main(void)
 }
 
 #endif
+

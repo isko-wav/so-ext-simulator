@@ -1,59 +1,34 @@
-//GAB
-
-/*
- * simul_ext.c - simplified ext file system simulator (Operating Systems 2026-2027)
- *
- * Part 2 (branch-p2): save_partition(), cmd_dir(), cmd_imprimir(), cmd_copy().
- *
- * Layout of particion.bin (100 blocks of 512 bytes, no boot block):
- *   block 0       superblock
- *   block 1       bytemaps (24 bytes for inodes, 100 bytes for blocks)
- *   block 2       inode list (24 inodes; 0 and 1 reserved, 2 = root directory)
- *   block 3       directory (20 entries; entry 0 is "." -> inode 2)
- *   blocks 4-99   data blocks (96)
- * In a bytemap, 1 = occupied and 0 = free. Unused block pointers of an inode
- * are NULL_BLOQUE (FFFFH) and unused directory entries have NULL_INODO (FFFFH).
- */
-
 #include <stdio.h>
 #include <string.h>
 #include "headers.h"
 
 #define LONGITUD_COMANDO 100
 
-/*
- * save_partition: writes the whole in-memory partition back to particion.bin
- * (superblock, bytemaps, inodes, directory and the 96 data blocks).
- */
 void save_partition(EXT_SIMPLE_SUPERBLOCK *ext_superblock,
                     EXT_BYTE_MAPS *ext_bytemaps,
                     EXT_BLQ_INODOS *inodos, EXT_ENTRADA_DIR *directorio,
                     EXT_DATOS *memdatos, FILE *fich)
 {
     rewind(fich);
-    /* blocks 0-3: metadata, in layout order */
+    //blocks 0-3: metadata, in layout order 
     fwrite(ext_superblock, SIZE_BLOQUE, 1, fich);
     fwrite(ext_bytemaps, SIZE_BLOQUE, 1, fich);
     fwrite(inodos, SIZE_BLOQUE, 1, fich);
     fwrite(directorio, sizeof(EXT_ENTRADA_DIR), MAX_FICHEROS, fich);
-    /* the directory is smaller than a block: jump to the first data block */
+    //the directory is smaller than a block, jump to the first data block
     fseek(fich, PRIM_BLOQUE_DATOS * SIZE_BLOQUE, SEEK_SET);
     fwrite(memdatos, SIZE_BLOQUE, MAX_BLOQUES_DATOS, fich);
     fflush(fich);
 }
 
-/*
- * cmd_dir: lists all files except the root entry ".". For each file it
- * shows its name, size, inode and the blocks it occupies.
- */
 void cmd_dir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos)
 {
     int i, j;
     unsigned short ninodo;
 
     printf("%-16s %10s %6s  %s\n", "Name", "Size", "Inode", "Blocks");
-    for (i = 1; i < MAX_FICHEROS; i++) {      /* entry 0 is "." */
-        if (directorio[i].dir_inodo == NULL_INODO)   /* empty entry */
+    for (i = 1; i < MAX_FICHEROS; i++) { // entry 0 is "." 
+        if (directorio[i].dir_inodo == NULL_INODO) // empty entry 
             continue;
         ninodo = directorio[i].dir_inodo;
         printf("%-16s %10u %6hu  ", directorio[i].dir_nfich,
@@ -66,11 +41,8 @@ void cmd_dir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos)
     }
 }
 
-/*
- * find_file: returns the index of the directory entry with that name
- * (case sensitive), or -1 if it does not exist. "inodos" is unused; it is
- * kept so the signature stays the same for the whole team.
- */
+
+ //returns the index of the directory entry with that name, or -1 if it does not exist
 int find_file(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
               char *nombre)
 {
@@ -84,11 +56,7 @@ int find_file(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     return -1;
 }
 
-/*
- * cmd_imprimir: prints the contents of a file as text, joining its blocks in
- * the order of the inode's block list. Returns 0, or -1 if the file does
- * not exist.
- */
+//prints the contents of a file as text, joining its blocks in the order of the inodes block list. gives 0, or -1 if the file does not exist
 int cmd_imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
                  EXT_DATOS *memdatos, char *nombre)
 {
@@ -105,15 +73,15 @@ int cmd_imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
 
     nbytes = 0;
     for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
-        if (inodo->i_nbloque[i] == NULL_BLOQUE)   /* no more blocks */
+        if (inodo->i_nbloque[i] == NULL_BLOQUE) //no more blocks
             break;
-        /* block numbers are absolute; memdatos starts at block 4 */
+        //block numbers are absolute; memdatos starts at block 4 
         memcpy(&texto[nbytes],
                memdatos[inodo->i_nbloque[i] - PRIM_BLOQUE_DATOS].dato,
                SIZE_BLOQUE);
         nbytes = nbytes + SIZE_BLOQUE;
     }
-    /* the last block is only partly used: cut the text at the file size */
+    //the last block is only partly used
     if (inodo->size_fichero < (unsigned int)nbytes)
         texto[inodo->size_fichero] = '\0';
     else
@@ -122,15 +90,9 @@ int cmd_imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     return 0;
 }
 
-/*
- * cmd_copy: copies a file. The destination must NOT already exist.
- *   1. take the first free inode, copy the size and mark it busy;
- *   2. for each source block, take the first free block, copy the data with
- *      memcpy() and mark it busy;
- *   3. create the directory entry in the first free slot;
- *   4. save the partition to particion.bin.
- * Returns 0 on success, or -1 on error (the partition is left unchanged).
- */
+
+ // copies a file, the destination must NOT already exist, returns 0 on success, or -1 on error 
+
 int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
              EXT_BYTE_MAPS *ext_bytemaps,
              EXT_SIMPLE_SUPERBLOCK *ext_superblock,
@@ -153,7 +115,7 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
         printf("ERROR: the name %s is too long\n", nombredestino);
         return -1;
     }
-    /* first free inode */
+    //first free inode 
     ninodo = -1;
     for (i = 0; i < MAX_INODOS; i++) {
         if (ext_bytemaps->bmap_inodos[i] == 0) {
@@ -168,8 +130,7 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     inodoorigen = &inodos->blq_inodos[directorio[entrada].dir_inodo];
     inododestino = &inodos->blq_inodos[ninodo];
 
-    /* Check everything BEFORE modifying anything, so a failure leaves
-       the partition untouched: enough free blocks and a free directory slot. */
+    //check everything before modifying, so a failure leaves the partition untouched
     nbloques = 0;
     for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
         if (inodoorigen->i_nbloque[i] == NULL_BLOQUE)
@@ -197,15 +158,15 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
         return -1;
     }
 
-    /* new inode: same size, marked busy */
+    // new inode, same size, marked busy 
     inododestino->size_fichero = inodoorigen->size_fichero;
     ext_bytemaps->bmap_inodos[ninodo] = 1;
     ext_superblock->s_free_inodes_count--;
 
-    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++)   /* no blocks yet */
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) //no blocks yet
         inododestino->i_nbloque[i] = NULL_BLOQUE;
 
-    /* copy block by block, in order, into the first free blocks */
+    //copy block by block, in order, into the first free blocks
     for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
         if (inodoorigen->i_nbloque[i] == NULL_BLOQUE)
             break;
@@ -216,7 +177,7 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
                 break;
             }
         }
-        inododestino->i_nbloque[i] = nbloque; /* nbloque >= 0: checked above */
+        inododestino->i_nbloque[i] = nbloque; 
         memcpy(memdatos[nbloque - PRIM_BLOQUE_DATOS].dato,
                memdatos[inodoorigen->i_nbloque[i] - PRIM_BLOQUE_DATOS].dato,
                SIZE_BLOQUE);
@@ -224,7 +185,7 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
         ext_superblock->s_free_blocks_count--;
     }
 
-    /* directory entry: name and inode number */
+    //name and inode number 
     strcpy(directorio[entdir].dir_nfich, nombredestino);
     directorio[entdir].dir_inodo = ninodo;
 
@@ -233,12 +194,8 @@ int cmd_copy(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     return 0;
 }
 
-/*
- * Temporary test harness for Person 2 (build with: gcc -DTEST_P2 simul_ext.c).
- * It loads particion.bin directly and checks dir, imprimir and copy with
- * 1-block and multi-block files. The expected values assume the initial
- * partition, and the tests modify it: restore particion.bin before each run.
- */
+// temp test harness 
+
 #ifdef TEST_P2
 
 static void check(char *texto, int ok)
@@ -489,8 +446,7 @@ int main(void)
 
 #else
 
-/* Minimal command loop so this branch runs on its own; the team's main()
-   (with init_partition, info, bytemaps, rename, remove) replaces it. */
+//command loop so this branch runs on its own, the team's main() (with init_partition, info, bytemaps, rename, remove) replaces it
 int main(void)
 {
     char comando[LONGITUD_COMANDO];
@@ -513,7 +469,7 @@ int main(void)
     }
     fread(datosfich, SIZE_BLOQUE, MAX_BLOQUES_PARTICION, fent);
 
-    /* split the 100 blocks read from the file into its parts */
+    //split the 100 blocks read from the file into its parts 
     memcpy(&ext_superblock, &datosfich[0], SIZE_BLOQUE);
     memcpy(&ext_bytemaps,   &datosfich[1], SIZE_BLOQUE);
     memcpy(&ext_blq_inodos, &datosfich[2], SIZE_BLOQUE);
